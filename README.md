@@ -158,6 +158,17 @@ https://developer.mozilla.org/en-US/docs/Web/API/DataTransfer/setDragImage
 
 Tip: use e.target in place of image arg if using the same image in drag preview
 
+HTML Attributes and how to select them:\
+**Note:** an HTML attribute cannot be selected by JS if it begins with a number\
+https://stackoverflow.com/questions/209428/non-standard-attributes-on-html-tags-good-thing-bad-thing-your-thoughts
+
+https://developer.mozilla.org/en-US/docs/Web/HTML/How_to/Use_data_attributes
+
+https://stackoverflow.com/questions/73844361/the-document-queryselector-can-selects-the-attributes-also
+
+Drag/drop interfering with mouseleave:\
+https://stackoverflow.com/questions/6785326/jquery-mouseleave-not-firing-correctly-while-dragging
+
 ---
 
 ### Bugs and Fixes:
