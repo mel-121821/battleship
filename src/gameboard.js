@@ -1,16 +1,11 @@
 import { Ship } from "./ship.js";
 import { pubSub } from "./pubsub.js";
+import { mechanics } from "./mechanics.js";
 
 class Gameboard {
   constructor(parent) {
     this.parent = parent;
-    this.ships = [
-      { name: "carrier", len: 5, axis: "x" },
-      { name: "battleship", len: 4, axis: "x" },
-      { name: "destroyer", len: 3, axis: "x" },
-      { name: "submarine", len: 3, axis: "x" },
-      { name: "patrol-boat", len: 2, axis: "x" },
-    ];
+    this.ships = mechanics.getShipData();
 
     // board
     this.rows = 10;
@@ -20,7 +15,6 @@ class Gameboard {
     // reporting
     this.shipPlacedCounter = 0;
     this.sunkCounter = 0;
-    // this.placeShip_bound = this.placeShip.bind(this)
     this.reportSunk_bound = this.reportSunk.bind(this);
 
     // subs
@@ -58,7 +52,7 @@ class Gameboard {
         this.board[row][col].occupyingShipNode !== null
       ) {
         result = false; // this square is occupied or off board
-        break;
+        return result;
       }
     }
     return result;
@@ -66,7 +60,8 @@ class Gameboard {
 
   generateShipCoords(row, col, shipName) {
     const shipCoords = [];
-    const shipObj = this.getShipObjFromName(shipName);
+    const shipObj = this.ships.find((ship) => ship.name === shipName);
+    console.log(shipObj);
     if (shipObj.axis === "x") {
       for (let i = 0; i < shipObj.len; i++) {
         shipCoords.push([row, col++]);
