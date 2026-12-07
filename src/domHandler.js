@@ -1,4 +1,5 @@
 import { pubSub } from "./pubsub.js";
+import { mechanics } from "./mechanics.js";
 
 class DomHandler {
   // heading
@@ -74,7 +75,7 @@ class DomHandler {
 
   generateBoard(player, DOMBoard) {
     // generates an empty board, ships placed later
-    const board = player.data.board;
+    const board = player.actions.board;
     board.forEach((row) => {
       row.forEach((square) => {
         const squareBtn = document.createElement("button");
@@ -140,7 +141,7 @@ class DomHandler {
   updateBoard_shipsPlaced(arr) {
     const player = arr[0];
     const playerDom = document.querySelector(`#${player.pCode}`);
-    const board = player.data.board;
+    const board = player.actions.board;
     board.forEach((row) => {
       row.forEach((square) => {
         if (square.occupyingShipNode !== null) {
@@ -204,15 +205,8 @@ class DomHandler {
 }
 
 class Events {
-  shipVariations = {
-    carrier: 5,
-    battleship: 4,
-    destroyer: 3,
-    submarine: 3,
-    ["patrol-boat"]: 2,
-  };
-
   constructor() {
+    this.shipData = mechanics.getShipData();
     this.dragover_bound = this.dragover.bind(this);
   }
 
@@ -272,13 +266,14 @@ class Events {
   }
 
   rotate(e) {
-    const pCode = e.target.closest(".column").id;
-    const shipName = e.target.previousElementSibling.className;
-    console.log(shipName);
+    const dataObj = {
+      pCode: e.target.closest(".column").id,
+      shipName: e.target.previousElementSibling.className,
+    };
+    console.log(dataObj.shipName);
     const img = e.target.previousElementSibling.firstElementChild;
     img.classList.toggle("y-axis");
-    console.log(pCode, shipName, img);
-    pubSub.emit("rotateShip", [pCode, shipName]);
+    pubSub.emit("rotateShip", dataObj);
   }
 
   mouseenter(e) {
@@ -294,12 +289,14 @@ class Events {
     const pCode = e.target.closest(".column").id;
     let row = parseInt(e.target.getAttribute("row"));
     let col = parseInt(e.target.getAttribute("col"));
-    const activeShip = dom.getDraggedShip();
-    const activeShipName = activeShip.parentElement.className;
-    const shipLength = this.shipVariations[activeShipName];
-    for (let i = 0; i < shipLength; i++) {
+    const activeShipElement = dom.getDraggedShip();
+    const activeShip = this.shipData.find(
+      (ship) => ship.name == activeShipElement.parentElement.className
+    );
+    console.log(activeShip);
+    for (let i = 0; i < activeShip.len; i++) {
       let nextSquare;
-      if (activeShip.classList.contains("y-axis")) {
+      if (activeShipElement.classList.contains("y-axis")) {
         const newRow = row++;
         nextSquare = document.querySelector(
           `#${pCode} [row="${newRow}"][col="${col}"]`
@@ -330,21 +327,29 @@ class Events {
 
   drop(e) {
     e.preventDefault(); // prevent default (open as link for some elements)
-    const square = e.target;
     console.log("ship droppped at: ", e.target);
-    const shipName = e.dataTransfer.getData("text/plain");
-    const pCode = square.closest(".column").id;
-    const row = parseInt(e.target.getAttribute("row"));
-    const col = parseInt(e.target.getAttribute("col"));
-    console.log(shipName, pCode, row, col);
-    pubSub.emit("placeShip", [shipName, pCode, row, col]);
+    const dataObj = {
+      shipName: e.dataTransfer.getData("text/plain"),
+      pCode: e.target.closest(".column").id,
+      row: parseInt(e.target.getAttribute("row")),
+      col: parseInt(e.target.getAttribute("col")),
+    };
+    console.log(dataObj);
+    pubSub.emit("placeShip", dataObj);
   }
 
   receiveAttack(e) {
-    const pCode = e.target.closest(".column").id;
-    const row = parseInt(e.target.getAttribute("row"));
-    const col = parseInt(e.target.getAttribute("col"));
-    pubSub.emit("receiveAttack", [pCode, row, col]);
+    const dataObj = {
+      pCode: e.target.closest(".column").id,
+      row: parseInt(e.target.getAttribute("row")),
+      col: parseInt(e.target.getAttribute("col")),
+    };
+    pubSub.emit("receiveAttack", dataObj);
+  }
+
+  startNewTurn(e) {
+    pubSub.emit("newTurn", console.log("New turn"));
+    modals.closeForm(e);
   }
 }
 
@@ -352,28 +357,19 @@ class Modal {
   playerInfo = document.querySelector("dialog");
   playerInfo_submit = document.querySelector(".start form");
 
+  newTurn = document.querySelector(".new-turn");
+  newTurn_start = document.querySelector(".new-turn button");
+
   endGame = document.querySelector(".end-game");
   endGame_winner = document.querySelector(".end-game span");
   endGame_close = document.querySelector(".close");
   endGame_playAgain = document.querySelector(".replay");
 
-  p1ShipSelect = document.querySelector("#p1 .ships-dialog");
-  p1ShipSelect_span = document.querySelector("#p1 .ships-dialog span");
-  p1ShipSelect_pickOwnShips_btn = document.querySelector(
-    "#p1 .ships-dialog .pick"
-  );
-  p1ShipSelect_randomize = document.querySelector(
-    "#p1 .ships-dialog .randomize"
-  );
+  p1PlaceShip_pickOwn = document.querySelector("#p1 .pick");
+  p1PlaceShip_randomize = document.querySelector("#p1 .randomize");
 
-  p2ShipSelect = document.querySelector("#p2 .ships-dialog");
-  p2ShipSelect_span = document.querySelector("#p2 .ships-dialog span");
-  p2ShipSelect_pickOwnShips_btn = document.querySelector(
-    "#p2 .ships-dialog .pick"
-  );
-  p2ShipSelect_randomize = document.querySelector(
-    "#p2 .ships-dialog .randomize"
-  );
+  p2PlaceShip_pickOwn = document.querySelector("#p2 .pick");
+  p2PlaceShip_randomize = document.querySelector("#p2 .randomize");
 
   allModals = document.querySelectorAll("dialog");
 
@@ -381,25 +377,21 @@ class Modal {
     // Event listeners
     this.playerInfo_submit.addEventListener("submit", events.getPlayerInfo);
 
-    this.p1ShipSelect_randomize.addEventListener(
+    this.p1PlaceShip_randomize.addEventListener(
       "click",
       events.requestRandomize
     );
 
-    this.p2ShipSelect_randomize.addEventListener(
+    this.p2PlaceShip_randomize.addEventListener(
       "click",
       events.requestRandomize
     );
 
-    this.p1ShipSelect_pickOwnShips_btn.addEventListener(
-      "click",
-      events.requestPickOwn
-    );
+    this.p1PlaceShip_pickOwn.addEventListener("click", events.requestPickOwn);
 
-    this.p2ShipSelect_pickOwnShips_btn.addEventListener(
-      "click",
-      events.requestPickOwn
-    );
+    this.p2PlaceShip_pickOwn.addEventListener("click", events.requestPickOwn);
+
+    this.newTurn_start.addEventListener("click", events.startNewTurn);
 
     this.endGame_close.addEventListener("click", events.closeModal);
 
@@ -410,14 +402,17 @@ class Modal {
     this.playerInfo.showModal();
   }
 
-  showShipSelect(player) {
-    if (player.pCode === "p1") {
-      this.p1ShipSelect.showModal();
-      this.p1ShipSelect_span.textContent = player.name;
-    } else {
-      this.p2ShipSelect.showModal();
-      this.p2ShipSelect_span.textContent = player.name;
-    }
+  prompt_placeShip(pCode, playerName) {
+    const dialog = document.querySelector(`#${pCode} .ships-dialog`);
+    const nameSpan = dialog.querySelector("span");
+    dialog.showModal();
+    nameSpan.textContent = playerName;
+  }
+
+  prompt_newTurn(pCode, playerName) {
+    this.newTurn.showModal();
+    const nameSpan = this.newTurn.querySelector("span");
+    nameSpan.textContent = playerName;
   }
 
   closeForm(e) {
