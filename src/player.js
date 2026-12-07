@@ -1,12 +1,13 @@
 import { Gameboard } from "./gameboard.js";
 import { pubSub } from "./pubsub.js";
+import { mechanics } from "./mechanics.js";
 
 class Player {
   type = "player";
   constructor(pCode, name) {
     this.name = name;
     this.pCode = pCode;
-    this.data = new Gameboard(this);
+    this.actions = new Gameboard(this);
   }
 }
 
@@ -16,13 +17,7 @@ class Computer extends Player {
   hitLog = [];
   splitTracker = [];
   nearMisses = [];
-  adjMoveVariations = [
-    [0, -1],
-    [0, +1],
-    [-1, 0],
-    [+1, 0],
-  ];
-  newTarget = [];
+  adjacentMoves = mechanics.getAdjacentMoves();
 
   constructor(pCode) {
     super(pCode);
@@ -189,8 +184,8 @@ class Computer extends Player {
     let newTarget;
     const odds = Math.floor(Math.random() * 4);
     newTarget = [
-      this.hitLog[0][0] + this.adjMoveVariations[odds][0],
-      this.hitLog[0][1] + this.adjMoveVariations[odds][1],
+      this.hitLog[0][0] + this.adjacentMoves[odds][0],
+      this.hitLog[0][1] + this.adjacentMoves[odds][1],
     ];
     while (this.isValid(newTarget) === false) {
       console.log(
@@ -237,14 +232,3 @@ class Computer extends Player {
 }
 
 export { Player, Computer };
-
-// BUG LOG:
-
-// BUG: if hitLog is tracking hits from more than one ship, when 1st ship is sunk, cascade continues and Computer will hit seeveral times in a row before turn ends.
-// REASON: when hitLog is split, next block in calculateAttack becomes true (hitLog.length === 1) and receiveAttack is called again
-// FIX: add return statement in calculateAttack - caLcPattern block after calling receiveAttack to exit fn so that remaining blocks are prevented from running
-
-// BUG: splitHitLog called inapropriately when attacking carrier
-// - may have been causing hitlog to be updated and comp to attempt to attack adj squares even when saturated, causing an endless loop
-// BUG UPD: splitHitLog was called because nearMisses was increasing 1-2 times per calcHitPattern (recording the same invalid coords multiple times)
-// FIX: instead of creating a nearMiss count, track the coords of the misses in an arr instead, without counting duplicates
