@@ -3,12 +3,22 @@ import { dom, modals } from "./domHandler.js";
 import { pubSub } from "./pubsub.js";
 
 class Driver {
-  p1 = null;
-  p2 = null;
-  active = null;
+  players = [
+    {
+      info: null,
+      active: false,
+    },
+    {
+      info: null,
+      active: false,
+    },
+  ];
+  multiPlayer = true;
 
   constructor() {
     // bound methods
+    console.log(Object.entries(this).slice(0, 2)); // creates a shallow copy - read only
+
     this.newGame_bound = this.newGame.bind(this);
     this.initGame_bound = this.initGame.bind(this);
     this.initP1Ships_bound = this.initP1Ships.bind(this);
@@ -21,6 +31,7 @@ class Driver {
     this.placeShips_randomize_bound = this.placeShips_randomize.bind(this);
     this.receiveAttack_bound = this.receiveAttack.bind(this);
     this.switchActivePlayer_bound = this.switchActivePlayer.bind(this);
+    this.initPreTurnActions_bound = this.initPreTurnActions.bind(this);
     this.initComputerTurn_bound = this.initComputerTurn.bind(this);
     this.endGame_bound = this.endGame.bind(this);
 
@@ -31,11 +42,11 @@ class Driver {
     pubSub.on("rotateShip", this.rotateShip_bound);
     pubSub.on("shipPlaced", this.updateBoard_allShipsPlaced_bound);
     pubSub.on("allShipsPlaced", this.initP2Ships_bound);
-    pubSub.on("shipSelectRequest_Randomize", this.placeShips_randomize_bound);
+    pubSub.on("shipSelectRequest_randomize", this.placeShips_randomize_bound);
     pubSub.on("placeShip", this.placeShip_bound);
     pubSub.on("receiveAttack", this.receiveAttack_bound);
     pubSub.on("turnComplete", this.switchActivePlayer_bound);
-    pubSub.on("newTurn", this.initComputerTurn_bound);
+    pubSub.on("newTurn", this.initPreTurnActions_bound);
     pubSub.on("endGame", this.endGame_bound);
     pubSub.on("newGame", this.newGame_bound);
   }
@@ -50,9 +61,6 @@ class Driver {
     pubSub.on("turnComplete", this.switchActivePlayer_bound);
     this.getPlayers();
   }
-
-  //BUG: was removing all pubsubs starting with a "p" including placeShips
-  // FIX: create qualifier to match "p1" and "p2" only
 
   clearSubs() {
     // removes pubs from discarded player instances, otherwise player specific events will be duplicated with each new game
@@ -70,90 +78,117 @@ class Driver {
     modals.getPlayers();
   }
 
+  getActivePlayer() {
+    let active;
+    for (const player of this.players) {
+      if (player.active) {
+        active = player;
+      }
+    }
+    return active;
+  }
+
   initPlayers(playerList) {
+    console.log(playerList);
     if (playerList["p1-type"] === "human") {
-      this.p1 = new Player("p1", playerList["p1-name"]);
+      this.players[0].info = new Player("p1", playerList["p1-name"]);
     } else {
-      this.p1 = new Computer("p1");
+      this.players[0].info = new Computer("p1");
     }
     if (playerList["p2-type"] === "human") {
-      this.p2 = new Player("p2", playerList["p2-name"]);
+      this.players[1].info = new Player("p2", playerList["p2-name"]);
     } else {
-      this.p2 = new Computer("p2");
+      this.players[1].info = new Computer("p2");
     }
   }
 
-  setOpponents() {
-    if (this.p1.type === "computer") {
-      this.p1.setOpponent(this.p2.data);
+  setGameFlow() {
+    if (!this.isMultiPlayer()) {
+      console.log("not multiplayer");
+      this.setOpponents();
     }
-    if (this.p2.type === "computer") {
-      this.p2.setOpponent(this.p1.data);
+  }
+
+  isMultiPlayer() {
+    for (let player of this.players) {
+      if (player.info.type === "computer") {
+        this.multiPlayer = false;
+      }
+    }
+    return this.multiPlayer;
+  }
+
+  setOpponents() {
+    for (let i = 0; i < this.players.length; i++) {
+      if (this.players[i].info.type === "computer") {
+        const opposition = this.players.toReversed()[i].info.actions;
+        this.players[i].info.setOpponent(opposition);
+      }
     }
   }
 
   initGame(playerList) {
     this.initPlayers(playerList);
-    this.setOpponents();
-    this.active = this.p1;
+    this.setGameFlow();
+    this.players[0].active = true;
     //
-    dom.initBoardUI(this.p1, this.p2);
-    pubSub.emit("initComplete", this.p1);
+    dom.initBoardUI(this.players[0].info, this.players[1].info);
+    pubSub.emit("initComplete", this.players[0].info);
   }
 
   initP1Ships() {
-    this.promptPlaceShip(this.p1);
+    this.promptPlaceShip(this.players[0].info);
   }
 
   initP2Ships(player) {
     if (player.pCode === "p1") {
-      this.promptPlaceShip(this.p2);
+      this.promptPlaceShip(this.players[1].info);
     } else {
-      dom.initP1(this.active.name);
+      const active = this.getActivePlayer();
+      dom.initP1(active.info.name);
       pubSub.emit("placeShipPhaseComplete", player);
     }
   }
 
   addShipEvents(pCode) {
-    if (this.p1.pCode === pCode) {
-      dom.addEvents_selectShip(pCode);
-      dom.addEvents_placeShip(this.p1);
-    }
-    if (this.p2.pCode === pCode) {
-      dom.addEvents_selectShip(pCode);
-      dom.addEvents_placeShip(this.p2);
+    for (const player of this.players) {
+      if (player.info.pCode === pCode) {
+        dom.addEvents_selectShip(pCode);
+        dom.addEvents_placeShip(player.info);
+      }
     }
   }
 
-  rotateShip(arr) {
-    const pCode = arr[0];
-    const shipName = arr[1];
-    this[pCode].data.changeShipDirection(shipName);
+  rotateShip(data) {
+    const player = this.players.find(
+      (player) => player.info.pCode === data.pCode
+    );
+    console.log(data);
+    console.log(player);
+    player.info.actions.changeShipDirection(data.shipName);
   }
 
   promptPlaceShip(player) {
     if (player.type === "player") {
-      modals.showShipSelect(player);
+      modals.prompt_placeShip(player.pCode, player.name);
     } else {
       console.log("computer's turn to place ships");
-      player.data.placeShips_randomize(player.data.ships);
+      player.actions.placeShips_randomize(player.actions.ships);
     }
   }
 
   placeShip(data) {
-    console.log("placeship called from driver");
-    const shipName = data[0];
-    const pCode = data[1];
-    const row = data[2];
-    const col = data[3];
-    this[pCode].data.placeShip(row, col, shipName);
+    const player = this.players.find(
+      (player) => player.info.pCode === data.pCode
+    );
+    player.info.actions.placeShip(data.row, data.col, data.shipName);
   }
 
   placeShips_randomize(pCode) {
-    if (pCode === "p1") {
-      this.p1.data.placeShips_randomize(this.p1.data.ships);
-    } else {
-      this.p2.data.placeShips_randomize(this.p2.data.ships);
+    for (const player of this.players) {
+      if (player.info.pCode === pCode) {
+        player.info.actions.placeShips_randomize(player.info.actions.ships);
+      }
     }
   }
 
@@ -168,28 +203,40 @@ class Driver {
   }
 
   receiveAttack(data) {
-    const pCode = data[0];
-    const row = data[1];
-    const col = data[2];
-    this[pCode].data.receiveAttack(row, col);
+    const player = this.players.find(
+      (player) => player.info.pCode === data.pCode
+    );
+    player.info.actions.receiveAttack(data.row, data.col);
   }
 
   switchActivePlayer() {
-    if (this.active.pCode === "p1") {
-      this.active = this.p2;
-    } else {
-      this.active = this.p1;
+    console.log("pre switch: ", this.players);
+    for (const player of this.players) {
+      player.active = player.active === true ? false : true;
     }
-    dom.switchActiveBoard(this.active.pCode);
-    console.log(`${this.active.name} is active`);
+    console.log("post switch: ", this.players);
+    const active = this.getActivePlayer();
+    dom.switchActiveBoard(active.info.pCode);
+    console.log(`${active.info.name} is active`);
+
     pubSub.emit("newTurn", console.log("New turn"));
   }
 
+  initPreTurnActions() {
+    if (this.multiPlayer) {
+      const active = this.getActivePlayer();
+      modals.prompt_newTurn(active.info.pCode, active.info.name);
+    } else {
+      this.initComputerTurn();
+    }
+  }
+
   initComputerTurn() {
-    if (this.active.type === "computer") {
+    const active = this.getActivePlayer();
+    if (active.info.type === "computer") {
       dom.disableBoards();
       setTimeout(() => {
-        this.active.calculateAttack_bound();
+        active.info.calculateAttack_bound();
       }, 500);
     }
   }
@@ -201,9 +248,10 @@ class Driver {
   }
 
   endGame() {
+    const active = this.getActivePlayer();
     pubSub.off("turnComplete", this.switchActivePlayer_bound);
     dom.disableBoards();
-    dom.declareWinner(this.active.name);
+    dom.declareWinner(active.info.name);
   }
 }
 
