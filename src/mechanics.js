@@ -9,14 +9,6 @@ class Mechanics {
     { name: "patrol-boat", len: 2, axis: "x" },
   ];
 
-  shipLengths = {
-    carrier: 5,
-    battleship: 4,
-    destroyer: 3,
-    submarine: 3,
-    ["patrol-boat"]: 2,
-  };
-
   adjacentMoves = [
     [0, -1],
     [0, +1],
@@ -28,12 +20,29 @@ class Mechanics {
     return this.shipData;
   }
 
-  getShipLengths() {
-    return this.shipLengths;
+  coordsValid(coords) {
+    for (const val of coords) {
+      console.log(val);
+      if (val < 0 || val > 9) {
+        return false;
+      }
+    }
+    return true;
   }
 
-  getAdjacentMoves() {
-    return this.adjacentMoves;
+  receivedAttack(coords, board) {
+    if (board[coords[0]][coords[1]].receivedAttack) {
+      return true;
+    }
+  }
+
+  calcAdjacentSquare(coords) {
+    const odds = Math.floor(Math.random() * 4);
+    const newTarget = [
+      coords[0] + this.adjacentMoves[odds][0],
+      coords[1] + this.adjacentMoves[odds][1],
+    ];
+    return newTarget;
   }
 }
 
