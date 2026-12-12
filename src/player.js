@@ -17,7 +17,6 @@ class Computer extends Player {
   hitLog = [];
   splitTracker = [];
   nearMisses = [];
-  adjacentMoves = mechanics.getAdjacentMoves();
 
   constructor(pCode) {
     super(pCode);
@@ -31,12 +30,10 @@ class Computer extends Player {
     this.updateLogs_bound = this.updateLogs.bind(this);
 
     pubSub.on("initComplete", this.initCalcAttacks_bound);
-
-    console.log(pubSub.events);
   }
 
-  setOpponent(board) {
-    this.opponent = board;
+  setOpponent(opponentBoard) {
+    this.opponentBoard = opponentBoard;
   }
 
   logCompHit(arr) {
@@ -64,35 +61,40 @@ class Computer extends Player {
   attackOpponent() {
     const x = Math.floor(Math.random() * 10);
     const y = Math.floor(Math.random() * 10);
-    this.opponent.receiveAttack(x, y);
+    this.opponentBoard.receiveAttack(x, y);
   }
 
   initCalcAttacks() {
     console.log("initCalcAttacks");
-    pubSub.on(`${this.opponent.parent.pCode}ShipIsHit`, this.logCompHit_bound);
-    pubSub.on(`${this.opponent.parent.pCode}shipIsSunk`, this.updateLogs_bound);
+    pubSub.on(
+      `${this.opponentBoard.parent.pCode}ShipIsHit`,
+      this.logCompHit_bound
+    );
+    pubSub.on(
+      `${this.opponentBoard.parent.pCode}shipIsSunk`,
+      this.updateLogs_bound
+    );
   }
 
   calculateAttack() {
-    console.log(this.hitLog);
     if (!this.hitLog.length) {
       this.attackOpponent();
-    } else {
-      if (this.hitLog.length > 1 && this.nearMisses.length < 2) {
-        let newTarget = this.calcHitPattern();
-        console.log("new target =", newTarget);
-        if (newTarget.length) {
-          this.opponent.receiveAttack(newTarget[0], newTarget[1]);
-          return;
-        }
+      return;
+    }
+    if (this.hitLog.length > 1 && this.nearMisses.length < 2) {
+      const newTarget = this.calcHitPattern();
+      console.log("new target =", newTarget);
+      if (newTarget.length) {
+        this.opponentBoard.receiveAttack(newTarget[0], newTarget[1]);
+        return;
       }
-      if (this.hitLog.length > 1 && this.nearMisses.length >= 2) {
-        this.splitHitLog();
-      }
-      if (this.hitLog.length === 1) {
-        const newTarget = this.calcAdjacentSquare();
-        this.opponent.receiveAttack(newTarget[0], newTarget[1]);
-      }
+    }
+    if (this.hitLog.length > 1 && this.nearMisses.length >= 2) {
+      this.splitHitLog();
+    }
+    if (this.hitLog.length === 1) {
+      const newTarget = this.getAdjacentSquare(this.hitLog[0]);
+      this.opponentBoard.receiveAttack(newTarget[0], newTarget[1]);
     }
   }
 
@@ -180,36 +182,21 @@ class Computer extends Player {
     }
   }
 
-  calcAdjacentSquare() {
-    let newTarget;
-    const odds = Math.floor(Math.random() * 4);
-    newTarget = [
-      this.hitLog[0][0] + this.adjacentMoves[odds][0],
-      this.hitLog[0][1] + this.adjacentMoves[odds][1],
-    ];
-    while (this.isValid(newTarget) === false) {
-      console.log(
-        "recalculate adjSquare:",
-        newTarget,
-        "validity = ",
-        this.isValid(newTarget)
-      );
-      newTarget = this.calcAdjacentSquare();
+  getAdjacentSquare(hitLog) {
+    let newTarget = [];
+    while (!this.isValid(newTarget)) {
+      newTarget = mechanics.calcAdjacentSquare(hitLog);
     }
-    console.log("newAdgTarget = ", newTarget);
+    console.log("newAdjTarget = ", newTarget);
     return newTarget;
   }
 
   isValid(newTarget) {
-    let valid = false;
-    if (newTarget[0] >= 0 && newTarget[0] < 10) {
-      if (newTarget[1] >= 0 && newTarget[1] < 10) {
-        if (!this.opponent.board[newTarget[0]][newTarget[1]].receivedAttack) {
-          valid = true;
-        }
+    if (newTarget.length && mechanics.coordsValid(newTarget)) {
+      if (!mechanics.hasReceivedAttack(newTarget, this.opponentBoard.board)) {
+        return true;
       }
     }
-    return valid;
   }
 
   updateLogs(ship) {
