@@ -16,7 +16,7 @@ class Computer extends Player {
   opponent = null;
   hitLog = [];
   splitTracker = [];
-  nearMisses = [];
+  nearMissLog = [];
 
   constructor(pCode) {
     super(pCode);
@@ -65,7 +65,6 @@ class Computer extends Player {
   }
 
   initCalcAttacks() {
-    console.log("initCalcAttacks");
     pubSub.on(
       `${this.opponentBoard.parent.pCode}ShipIsHit`,
       this.logCompHit_bound
@@ -81,15 +80,15 @@ class Computer extends Player {
       this.attackOpponent();
       return;
     }
-    if (this.hitLog.length > 1 && this.nearMisses.length < 2) {
-      const newTarget = this.calcHitPattern();
+    if (this.hitLog.length > 1 && this.nearMissLog.length < 2) {
+      const newTarget = this.calcNewTarget();
       console.log("new target =", newTarget);
       if (newTarget.length) {
         this.opponentBoard.receiveAttack(newTarget[0], newTarget[1]);
         return;
       }
     }
-    if (this.hitLog.length > 1 && this.nearMisses.length >= 2) {
+    if (this.hitLog.length > 1 && this.nearMissLog.length >= 2) {
       this.splitHitLog();
     }
     if (this.hitLog.length === 1) {
@@ -100,7 +99,7 @@ class Computer extends Player {
 
   splitHitLog() {
     console.log("called splitHitLog");
-    this.nearMisses = [];
+    this.nearMissLog = [];
     this.splitTracker = this.hitLog.slice(1);
     this.hitLog = this.hitLog.slice(0, 1);
     console.log("hitlog = ", this.hitLog);
@@ -108,77 +107,44 @@ class Computer extends Player {
   }
 
   calcHitPattern() {
-    // takes an array of length=2+ (ex. arr = [[1, 1], [1, 2]])
-    const firstSetCoords = this.hitLog[0];
-    const secondSetCoords = this.hitLog[1];
-    console.log("firstSetCoords = ", firstSetCoords);
-    console.log("secondSetCoords = ", secondSetCoords);
+    const firstCoords = this.hitLog[0];
+    const lastCoords = this.hitLog[this.hitLog.length - 1];
+    const direction = mechanics.calcShipDirection(firstCoords, lastCoords);
+    const possibleMoves = mechanics.getPreAndPostCoords(
+      firstCoords,
+      lastCoords,
+      direction
+    );
+    return possibleMoves;
+  }
+
+  // separate bottom half from top of calcHitPattern
+  // calcNewTarget
+
+  calcNewTarget() {
+    const possibleMoves = this.calcHitPattern();
     let newTarget = [];
-    if (firstSetCoords[0] === secondSetCoords[0]) {
-      // direction = row
-      newTarget = this.getPostArrValue(
-        this.hitLog[this.hitLog.length - 1],
-        "row"
-      );
-      if (!newTarget.length) {
-        newTarget = this.getPreArrValue(this.hitLog[0], "row");
-      }
-    }
-    if (firstSetCoords[1] === secondSetCoords[1]) {
-      // direction = col
-      newTarget = this.getPostArrValue(
-        this.hitLog[this.hitLog.length - 1],
-        "col"
-      );
-      if (!newTarget.length) {
-        newTarget = this.getPreArrValue(this.hitLog[0], "col");
+    for (let move of possibleMoves) {
+      if (!this.isValid(move)) {
+        this.updateMissLog(move);
+      } else {
+        newTarget = move;
+        return newTarget;
       }
     }
     return newTarget;
   }
 
-  getPreArrValue(firstArrValue, dir) {
-    let preArrVal;
-    if (dir === "row") {
-      preArrVal = [firstArrValue[0], firstArrValue[1] - 1];
-    } else {
-      preArrVal = [firstArrValue[0] - 1, firstArrValue[1]];
-    }
-    if (!this.isValid(preArrVal)) {
-      console.log("calculated preArrVal is invalid =", preArrVal);
-      this.updateNearMisses(preArrVal);
-      console.log(this.nearMisses);
-      preArrVal = [];
-    }
-    return preArrVal;
-  }
-
-  getPostArrValue(lastArrValue, dir) {
-    let postArrVal;
-    if (dir === "row") {
-      postArrVal = [lastArrValue[0], lastArrValue[1] + 1];
-    } else {
-      postArrVal = [lastArrValue[0] + 1, lastArrValue[1]];
-    }
-    if (!this.isValid(postArrVal)) {
-      console.log("calculated postArrVal is invalid =", postArrVal);
-      this.updateNearMisses(postArrVal);
-      console.log(this.nearMisses);
-      postArrVal = [];
-    }
-    return postArrVal;
-  }
-
-  updateNearMisses(coords) {
-    let match = false;
-    for (let missedCoords of this.nearMisses) {
-      if (coords[0] === missedCoords[0] && coords[1] === missedCoords[1]) {
+  updateMissLog(coords) {
+    let match;
+    for (let miss of this.nearMissLog) {
+      if (coords[0] === miss[0] && coords[1] === miss[1]) {
         match = true;
       }
     }
     console.log("missedCoord duplicated = ", match);
     if (!match) {
-      this.nearMisses.push(coords);
+      this.nearMissLog.push(coords);
     }
   }
 
@@ -200,7 +166,7 @@ class Computer extends Player {
   }
 
   updateLogs(ship) {
-    this.nearMisses = [];
+    this.nearMissLog = [];
     for (const node of ship.area) {
       this.hitLog = this.hitLog.filter((element) => {
         if (element[0] === node.row && element[1] === node.col) {
@@ -219,3 +185,75 @@ class Computer extends Player {
 }
 
 export { Player, Computer };
+
+// let newTarget = mechanics.getPostArrValue(lastCoords, direction);
+// if (!this.isValid(newTarget)) {
+//   this.updateMissLog(newTarget);
+//   newTarget = this.getPreArrValue(firstCoords, direction);
+//   if (!this.isValid(newTarget)) {
+//     this.updateMissLog(newTarget);
+//     newTarget = [];
+//   }
+// }
+
+// calcHitPattern() {
+//   // takes an array of length=2+ (ex. arr = [[1, 1], [1, 2]])
+//   const firstSetCoords = this.hitLog[0];
+//   const secondSetCoords = this.hitLog[1];
+//   console.log("firstSetCoords = ", firstSetCoords);
+//   console.log("secondSetCoords = ", secondSetCoords);
+//   let newTarget = [];
+//   if (firstSetCoords[0] === secondSetCoords[0]) {
+//     // direction = row
+//     newTarget = this.getPostArrValue(
+//       this.hitLog[this.hitLog.length - 1],
+//       "row"
+//     );
+//     if (!newTarget.length) {
+//       newTarget = this.getPreArrValue(this.hitLog[0], "row");
+//     }
+//   }
+//   if (firstSetCoords[1] === secondSetCoords[1]) {
+//     // direction = col
+//     newTarget = this.getPostArrValue(
+//       this.hitLog[this.hitLog.length - 1],
+//       "col"
+//     );
+//     if (!newTarget.length) {
+//       newTarget = this.getPreArrValue(this.hitLog[0], "col");
+//     }
+//   }
+//   return newTarget;
+// }
+
+// getPreArrValue(firstArrValue, dir) {
+//   let preArrVal;
+//   if (dir === "row") {
+//     preArrVal = [firstArrValue[0], firstArrValue[1] - 1];
+//   } else {
+//     preArrVal = [firstArrValue[0] - 1, firstArrValue[1]];
+//   }
+//   if (!this.isValid(preArrVal)) {
+//     console.log("calculated preArrVal is invalid =", preArrVal);
+//     this.updateMissLog(preArrVal);
+//     console.log(this.nearMissLog);
+//     preArrVal = [];
+//   }
+//   return preArrVal;
+// }
+
+// getPostArrValue(lastArrValue, dir) {
+//   let postArrVal;
+//   if (dir === "row") {
+//     postArrVal = [lastArrValue[0], lastArrValue[1] + 1];
+//   } else {
+//     postArrVal = [lastArrValue[0] + 1, lastArrValue[1]];
+//   }
+//   if (!this.isValid(postArrVal)) {
+//     console.log("calculated postArrVal is invalid =", postArrVal);
+//     this.updateMissLog(postArrVal);
+//     console.log(this.nearMissLog);
+//     postArrVal = [];
+//   }
+//   return postArrVal;
+// }
